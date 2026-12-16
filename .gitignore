@@ -40,3 +40,8 @@ yarn-error.log*
 # OS
 .DS_Store
 Thumbs.db 
+# Model weights (download with backend/scripts/download_weights.py)
+backend/weights/
+*.pth
+backend/.env
+.pytest_cache/
