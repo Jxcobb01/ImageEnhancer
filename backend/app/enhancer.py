@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 class ImageEnhancer(Protocol):
     scale: int
 
+    @torch.inference_mode()
     def enhance(self, image: Image.Image) -> Image.Image: ...
 
 
@@ -116,6 +117,7 @@ class RealESRGANEnhancer:
                 ]
         return output
 
+    @torch.inference_mode()
     def enhance(self, image: Image.Image) -> Image.Image:
         """Upscale a PIL image 4x. Alpha (if any) is upscaled with bicubic."""
         alpha = None
@@ -128,7 +130,7 @@ class RealESRGANEnhancer:
 
         arr = np.asarray(rgb, dtype=np.float32) / 255.0
         tensor = torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0).to(self.device)
-        out = self._upscale_tensor(tensor).squeeze(0).clamp_(0, 1)
+        out = self._upscale_tensor(tensor).squeeze(0).clamp(0, 1)
         out_arr = (out.permute(1, 2, 0).cpu().numpy() * 255.0).round().astype(np.uint8)
         result = Image.fromarray(out_arr, mode="RGB")
 
