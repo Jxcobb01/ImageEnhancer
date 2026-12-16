@@ -2,6 +2,26 @@ import React, { useCallback, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import axios from 'axios';
 
+// Set REACT_APP_API_URL at build time (see frontend/.env.example).
+const API_URL = (process.env.REACT_APP_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const MAX_UPLOAD_MB = 10;
+
+// The API answers errors with JSON ({ detail }), but we asked axios for a blob.
+async function errorMessage(err) {
+  const data = err?.response?.data;
+  if (data instanceof Blob) {
+    try {
+      const body = JSON.parse(await data.text());
+      if (typeof body.detail === 'string') return body.detail;
+    } catch (_) {
+      // fall through to the generic message
+    }
+  }
+  if (err?.code === 'ECONNABORTED') return 'The enhancement took too long. Try a smaller image.';
+  if (!err?.response) return 'Could not reach the enhancement server.';
+  return 'Failed to upload and process image.';
+}
+
 function Hero() {
   const [image, setImage] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -9,7 +29,13 @@ function Hero() {
   const [error, setError] = useState('');
   const [enhancedUrl, setEnhancedUrl] = useState(null);
 
-  const onDrop = useCallback(async (acceptedFiles) => {
+  const onDrop = useCallback(async (acceptedFiles, fileRejections) => {
+    if (fileRejections && fileRejections.length > 0) {
+      setError(fileRejections[0].errors[0]?.code === 'file-too-large'
+        ? `Images must be ${MAX_UPLOAD_MB} MB or smaller.`
+        : 'Please choose a JPEG, PNG or WebP image.');
+      return;
+    }
     if (acceptedFiles && acceptedFiles.length > 0) {
       const file = acceptedFiles[0];
       setImage(Object.assign(file, {
@@ -22,17 +48,18 @@ function Hero() {
       const formData = new FormData();
       formData.append('file', file);
       try {
-        const response = await axios.post('http://localhost:8000/api/enhance', formData, {
+        const response = await axios.post(`${API_URL}/api/enhance`, formData, {
           headers: {
             'Content-Type': 'multipart/form-data',
           },
           responseType: 'blob',
+          timeout: 180000,
         });
         const url = URL.createObjectURL(response.data);
         setEnhancedUrl(url);
         setSuccess(true);
       } catch (err) {
-        setError('Failed to upload and process image.');
+        setError(await errorMessage(err));
       } finally {
         setLoading(false);
       }
@@ -43,8 +70,10 @@ function Hero() {
     onDrop,
     accept: {
       'image/jpeg': [],
-      'image/png': []
+      'image/png': [],
+      'image/webp': []
     },
+    maxSize: MAX_UPLOAD_MB * 1024 * 1024,
     multiple: false
   });
 
@@ -62,7 +91,7 @@ function Hero() {
             </div>
           ) : (
             <div className="text-gray-500">
-              {isDragActive ? 'Drop the image here ...' : 'Drag & drop a JPEG or PNG image here, or click to select one'}
+              {isDragActive ? 'Drop the image here ...' : 'Drag & drop a JPEG, PNG or WebP image here, or click to select one'}
             </div>
           )}
         </div>
