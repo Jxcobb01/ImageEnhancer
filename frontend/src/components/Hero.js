@@ -4,7 +4,8 @@ import axios from 'axios';
 
 // Set REACT_APP_API_URL at build time (see frontend/.env.example).
 const API_URL = (process.env.REACT_APP_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
-const MAX_UPLOAD_MB = 10;
+// Must match the backend's MAX_UPLOAD_MB (the Lambda deploy uses 4).
+const MAX_UPLOAD_MB = Number(process.env.REACT_APP_MAX_UPLOAD_MB) || 10;
 
 // The API answers errors with JSON ({ detail }), but we asked axios for a blob.
 async function errorMessage(err) {

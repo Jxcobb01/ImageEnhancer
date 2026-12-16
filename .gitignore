@@ -45,3 +45,4 @@ backend/weights/
 *.pth
 backend/.env
 .pytest_cache/
+deploy/aws-lambda/outputs.env

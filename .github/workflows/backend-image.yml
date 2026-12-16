@@ -43,6 +43,11 @@ jobs:
           docker run --rm --entrypoint python image-enhancer-api:ci -c \
             "import torch, sys; sys.exit(1 if torch.version.cuda else 0)"
 
+      - name: Lambda Web Adapter is in the image
+        run: |
+          docker run --rm --entrypoint sh image-enhancer-api:ci -c \
+            'test -x /opt/extensions/lambda-adapter && echo "lambda-adapter present"'
+
       - name: Start container
         run: |
           docker run -d --name api -p 8080:8080 \
