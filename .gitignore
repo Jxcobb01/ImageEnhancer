@@ -46,3 +46,6 @@ backend/weights/
 backend/.env
 .pytest_cache/
 deploy/aws-lambda/outputs.env
+
+# Local tool downloads
+*.whl
