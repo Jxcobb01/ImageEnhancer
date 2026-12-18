@@ -28,6 +28,11 @@ RUN python scripts/download_weights.py ${MODELS}
 
 COPY app/ app/
 
+# AWS Lambda Web Adapter: lets this same image run as a Lambda function (it
+# forwards Lambda invocations to uvicorn). It only starts inside Lambda, so the
+# image behaves exactly the same under Docker, ECS or locally.
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
+
 RUN useradd --create-home --uid 10001 appuser && chown -R appuser /app
 USER appuser
 

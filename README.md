@@ -114,16 +114,44 @@ models.
 
 ## Deploy (AWS)
 
-**Chosen path: Amazon ECS Express Mode (Fargate).** It runs the container
-above behind a managed HTTPS load balancer with autoscaling from a single
-command. It fits CPU inference: requests can run for tens of seconds and the
-4x PNGs can be several MB. Why not the others:
+**Live setup: AWS Lambda + S3/CloudFront** (about $1-2/month at light use,
+close to $0 when idle). The backend image runs as a Lambda function through
+the [AWS Lambda Web Adapter](https://github.com/awslabs/aws-lambda-web-adapter),
+behind a public function URL with response streaming (so 4x PNGs larger than
+Lambda's 6 MB buffered limit still come back). The React build is served from a
+private S3 bucket through CloudFront.
 
-- **App Runner** no longer accepts new customers; AWS points new users to ECS
-  Express Mode.
-- **Lambda + container** limits buffered responses to 6 MB, and API Gateway
-  times out around 30 s by default; large 4x PNGs and CPU inference can exceed
-  both.
+Tradeoffs: the first request after a quiet spell waits about 10-30 seconds
+while PyTorch loads, and uploads are capped at 4 MB (Lambda request limit).
+
+`deploy/aws-lambda/deploy.sh` does everything, and is safe to re-run. From
+AWS CloudShell in your account:
+
+```bash
+git clone --depth 1 https://github.com/Jxcobb01/ImageEnhancer.git /tmp/ImageEnhancer
+BUDGET_EMAIL=you@example.com bash /tmp/ImageEnhancer/deploy/aws-lambda/deploy.sh
+```
+
+It builds the image in CodeBuild (falling back to a local Docker build), pushes
+it to ECR, creates the Lambda function (3008 MB, 180 s timeout, concurrency
+capped at 2 where the account allows), the function URL, the S3 bucket and
+CloudFront distribution, sets `CORS_ORIGINS` to the CloudFront URL, builds the
+frontend with `REACT_APP_API_URL` set to the function URL, uploads it, and
+(with `BUDGET_EMAIL`) adds a $10/month budget alert. Default region is
+`us-east-2`; set `AWS_REGION` to change it. URLs are saved to
+`deploy/aws-lambda/outputs.env`.
+
+To remove everything (stops all charges):
+
+```bash
+bash /tmp/ImageEnhancer/deploy/aws-lambda/teardown.sh
+```
+
+### Alternative: ECS Express Mode (Fargate)
+
+Always-on and no cold starts, but about $100/month for a 2 vCPU / 4 GB task
+plus its load balancer and public IPs. App Runner no longer accepts new
+customers.
 
 These steps create billed resources (Fargate tasks, a load balancer, ECR
 storage). Check pricing for your region first. Replace `<account>` and

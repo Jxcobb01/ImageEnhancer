@@ -1,0 +1,96 @@
+name: Backend image
+
+# Builds the backend Docker image with CPU-only PyTorch (the Dockerfile's
+# default index), reports its size, and smoke-tests it with a real upload.
+# Runs on GitHub's free runners; it deploys nothing and uses no AWS account.
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-image.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image (CPU-only PyTorch)
+        working-directory: backend
+        run: docker build --platform linux/amd64 -t image-enhancer-api:ci .
+
+      - name: Report image size
+        run: |
+          bytes=$(docker image inspect -f '{{.Size}}' image-enhancer-api:ci)
+          size_mb=$((bytes / 1024 / 1024))
+          echo "Image size: ${size_mb} MB"
+          echo "### Backend image size: ${size_mb} MB" >> "$GITHUB_STEP_SUMMARY"
+          docker run --rm --entrypoint python image-enhancer-api:ci -c \
+            "import torch; print('torch', torch.__version__, 'cuda build:', torch.version.cuda)" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          # A CUDA wheel would mean the CPU index was not used.
+          docker run --rm --entrypoint python image-enhancer-api:ci -c \
+            "import torch, sys; sys.exit(1 if torch.version.cuda else 0)"
+
+      - name: Lambda Web Adapter is in the image
+        run: |
+          docker run --rm --entrypoint sh image-enhancer-api:ci -c \
+            'test -x /opt/extensions/lambda-adapter && echo "lambda-adapter present"'
+
+      - name: Start container
+        run: |
+          docker run -d --name api -p 8080:8080 \
+            -e CORS_ORIGINS=https://example.com image-enhancer-api:ci
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/health; then echo; exit 0; fi
+            sleep 2
+          done
+          docker logs api
+          exit 1
+
+      - name: Upload a test photo (expect 4x PNG)
+        run: |
+          docker exec api python -c "
+          from PIL import Image, ImageDraw
+          im = Image.new('RGB', (96, 64), (30, 90, 160))
+          d = ImageDraw.Draw(im)
+          d.ellipse((20, 10, 70, 55), fill=(230, 180, 40))
+          d.line((0, 63, 95, 0), fill=(255, 255, 255), width=3)
+          im.save('/tmp/test.jpg', quality=90)
+          "
+          docker cp api:/tmp/test.jpg test.jpg
+          code=$(curl -sS -o out.png -w '%{http_code}' \
+            -H 'Origin: https://example.com' -F file=@test.jpg \
+            http://127.0.0.1:8080/api/enhance)
+          echo "HTTP $code"
+          test "$code" = 200
+          docker cp out.png api:/tmp/out.png
+          docker exec api python -c "
+          from PIL import Image
+          im = Image.open('/tmp/out.png')
+          print('Output', im.format, im.size, im.mode)
+          assert im.format == 'PNG' and im.size == (384, 256), im.size
+          " | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Bad upload gets a clean 400
+        run: |
+          printf 'not an image' > bad.txt
+          code=$(curl -sS -o err.json -w '%{http_code}' -F file=@bad.txt \
+            http://127.0.0.1:8080/api/enhance)
+          echo "HTTP $code: $(cat err.json)"
+          test "$code" = 400
+
+      - name: Container logs
+        if: always()
+        run: docker logs api || true
